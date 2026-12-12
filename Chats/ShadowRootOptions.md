@@ -243,4 +243,163 @@ If two instances of one component have different `imp-h-options`, the definition
 3. On invalid JSON, import with the defaults (my suggestion), or skip the element?
 4. The `ssring/imp-h` question from before is still open.
 
+## Bruce's Response I
+
+I think you convinced me I was partially wrong:
+
+What I'm recommending now will break backwards compatibility, I know.  But all uses of imp-h are known (within reason) and maintained by me, so it should be easy to convert all uses in one step.
+
+What I now recommend is that when imp-h does its import, it should first search for a template element with attribute shadowrootmode.  If it finds no such element, it should use the `<?start>` and `<?end>` markers, and it **should not embed the content within a shadow root**.  That last condition is what breaks backwards compatibility.
+
+So now I'm proposing we go back to the original proposal above, except no `<?start>` and `<?end>` markers are needed.
+
+Can you remind me what questions need answering with that approach?
+
+## Claude's Response II
+
+**Status:** still proposal only. Nothing in the repo has been changed.
+
+### The approach, as I understand it
+
+1. imp-h fetches the file and looks for a `<template shadowrootmode>` in it.
+2. **If it finds one:** that template's content goes into the host's shadow root. Its `shadowroot…` attributes become the `attachShadow` options. No markers are needed.
+3. **If it doesn't:** the content between `<?start>` and `<?end>` goes into the host's **light DOM**. This is the breaking change.
+
+### The migration is mostly done already
+
+I checked every `root.html` under `c:\git` that has `<?start>`. All six components already wrap their content in `<template shadowrootmode="open">`: css-charts, plus-minus, scratch-box, side-burger, tree-mui/text-field and up-down-counter. Each has only one such template. So they keep their shadow roots with no change. Only these change:
+
+- **imp-h's own `root.html`** (`<?start>I am here<?end>`, no template). Its demo content would go into light DOM. The demo, and any test of it, needs updating.
+- **`ssring/imp-h`**, if it's still in use.
+
+### Questions
+
+1. **Which template?** I suggest the first `template[shadowrootmode]` in the file, in document order, found by parsing the whole file with `DOMParser`. `DOMParser` leaves declarative templates as plain `<template>` elements, so the outer one is found and any nested ones stay inside its content. Or should it be stricter, for example only a template that is the first child of an element in `<body>`?
+
+2. **What about the markers inside the template?** Every component currently has `<template shadowrootmode="open"><?start><?start>` … `<?end><?end></template>`. Under this approach the markers inside a template would be ignored, and they end up in the content as harmless comments. Options:
+   - (a) Ignore them, and remove them when migrating. This is my suggestion.
+   - (b) Still honor them inside the template, so the template could hold extra content that only the standalone page shows.
+
+   Also: is the doubled `<?start><?start>` deliberate? It's in all six files.
+
+3. **Which options?** `shadowrootdelegatesfocus`, `shadowrootclonable` and `shadowrootserializable`, as in the original proposal. For `shadowrootmode="closed"`, I still suggest a warning and `open`, because imp-h and templ-maker both reach the root through `element.shadowRoot`.
+
+4. **What if the host already has a shadow root** (from SSR, or attached by a custom element's constructor)?
+   - With a template in the file: append into the existing root as today, and warn if its options don't match the template's.
+   - Without a template: should the content still go into light DOM, as the file says, or into the existing shadow root? I suggest light DOM, with a warning.
+
+5. **Where in the light DOM?** I suggest appending after the host's existing children (which may include the `<script type="precede">`), rather than replacing them. There are no slots in light mode, so any existing children just stay where they are, before the imported content.
+
+6. **Drop `imp-h-options`?** With the file as the only source, I'd drop it. Bring it back only if a page needs to override a component's choice.
+
+7. **Nested declarative shadow roots.** If a component's content contains other components with their own `<template shadowrootmode>`, cloning the content doesn't turn those into shadow roots. Today's `innerHTML` doesn't either. None of the current files has nested ones. Leave this for later, or handle it now with `setHTMLUnsafe`?
+
+8. **Handing on to templ-maker.**
+   - Copy the `shadowroot…` attributes onto the stored `<head>` template? I still suggest yes.
+   - templ-maker already picks `'light'` when the seed has no shadow root, so light mode needs no change there.
+   - templ-maker still needs its companion change: `append()` must pass the seed's options to `attachShadow` instead of `{ mode: 'open' }`.
+
+9. **Version and README.** Bump to 0.1.0, since this is breaking. Rewrite the README's Usage section: a template means a shadow root, markers alone mean light DOM. The light DOM notes from my first response still apply: styles affect the whole page, `:host` and `<slot>` do nothing, and ids repeat if the component is used more than once.
+
+10. **`ssring/imp-h`:** retire it, or keep it in step with this repo?
+
+## Bruce's Response II
+
+> 1. **Which template?** I suggest the first `template[shadowrootmode]` in the file, in document order, found by parsing the whole file with `DOMParser`. 
+
+Let's go with this, and keep it simple, no other checks.
+
+> 2. **What about the markers inside the template?** 
+
+I agree, ignore.
+
+> For `shadowrootmode="closed"`, I still suggest a warning and `open`, because imp-h and templ-maker both reach the root through `element.shadowRoot`.
+
+The only "reaching in" I see into the shadowroot in imp-h.js is   element.shadowRoot?.appendChild(clone);.  How is it possible to construct a web component with closed shadow if this isn't allowed (other than declarative)?  My preference would be to support closedShadow within imp-h at least and warn further up the chain in templ-maker if that is incompatible with closed.  However, reading your earlier concern, you seem quite confident this is problematic.  So I guess go with your recommendation.
+
+> 4. **What if the host already has a shadow root** (from SSR, or attached by a custom element's constructor)?
+   >- With a template in the file: append into the existing root as today, and warn if its options don't match the template's.
+
+Sounds good.
+
+   >- Without a template: should the content still go into light DOM, as the file says, or into the existing shadow root? I suggest light DOM, with a warning.
+
+I agree, into the light DOM.  I prefer without a warning (but we can add if the needs arise, I'm just not seeing it).
+
+> 5. **Where in the light DOM?** I suggest appending after the host's existing children
+
+I agree
+
+> 6. **Drop `imp-h-options`?** With the file as the only source, I'd drop it.
+
+Agreed.
+
+7. **Nested declarative shadow roots.**
+
+Leave this for later.
+
+> 8. **Handing on to templ-maker.**
+
+Your recommendations seem fine.
+
+> 9. **Version and README.** Bump to 0.1.0
+
+Sounds fine
+
+>  10. **`ssring/imp-h`:** retire it, or keep it in step with this repo?
+
+They are just two copies from the same repo.  I may change the ssring one to a symbolic link.  Leave it alone for now.
+
+## Claude's Response III
+
+**Status:** still proposal only. Nothing in the repo has been changed.
+
+### `closed`: you're right about imp-h
+
+I overstated the problem. `attachShadow` returns the root even when it's closed, so imp-h can keep that reference and never read `element.shadowRoot`:
+
+```js
+const root = element.shadowRoot ?? element.attachShadow(opts);
+root.appendChild(clone);
+```
+
+So imp-h can support `closed`. The trouble is all in templ-maker:
+
+- `onAssigned` reads `parent.shadowRoot`, gets `null`, and decides the source is `'light'`. The definition would then put the content in light DOM, without any error.
+- It sets `parent.clone = parent.shadowRoot || parent`, so the seed's `clone` would be the host, not its root.
+
+Both are fixable through the handoff, without templ-maker reaching into anything:
+
+- imp-h copies `shadowrootmode="closed"` (and the other attributes) onto the stored `<head>` template. templ-maker can read the source and options from there rather than from `parent.shadowRoot`.
+- imp-h also hands the root itself to the `precede` script, next to the template: `Symbol.for('imp-h:shadowRoot')`. A closed root is meant to be private to whoever created it. Handing it to the script that defines the element keeps it within the component, not public.
+
+That matches what you suggested: support `closed` in imp-h, and let templ-maker warn (or adapt) if it can't handle it. I'll put this in the templ-maker companion chat.
+
+There's one case imp-h can't detect: a host that already has a **closed declarative** root from SSR. `element.shadowRoot` is `null`, so imp-h calls `attachShadow`. With the same mode, the browser empties the declarative root and returns it, so the fetched content replaces the server's copy. With a different mode, it throws, and imp-h logs the error as it does for any failure. Both seem acceptable. I'd mention the first in the README.
+
+### Agreed spec
+
+1. Fetch the file and parse it with `DOMParser`. Take the first `template[shadowrootmode]`, with no other checks.
+2. **Template found:** its content goes into the shadow root. Markers inside it are ignored.
+   - The options come from `shadowrootmode` (`open` or `closed`), `shadowrootdelegatesfocus`, `shadowrootclonable` and `shadowrootserializable`.
+   - If the host already has a shadow root (that imp-h can see), append into it, and warn if its options differ from the template's.
+3. **No template:** the content between `<?start>` and `<?end>` is appended to the host's light DOM, after its existing children, with no warning. This is the breaking change.
+4. `imp-h-options` is dropped.
+5. The stored `<head>` template gets the template's `shadowroot…` attributes. The `precede` script also gets the shadow root via `Symbol.for('imp-h:shadowRoot')`.
+6. Nested declarative shadow roots: later.
+7. Version 0.1.0. The README Usage section is rewritten, with the light DOM notes and the closed-SSR note.
+8. Migration:
+   - Update imp-h's own `root.html` demo and its tests.
+   - Remove the markers from the six component templates (optional, since they're ignored).
+   - Add `shadowrootdelegatesfocus` to tree-mui's `text-field/root.html`.
+   - Leave `ssring/imp-h` alone.
+9. templ-maker companion changes:
+   - Read the source and options from the handed-on template.
+   - Use the handed-on root for `closed`.
+   - Pass the options to `attachShadow` in `append()`.
+
+### Next step
+
+If the spec looks right, I can make the imp-h changes, the tests and the README in this repo, and then update the templ-maker companion chat.
+
 
