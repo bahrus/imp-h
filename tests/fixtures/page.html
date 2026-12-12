@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <script type="importmap">
+        {
+            "imports": {
+                "fixtures/": "/tests/fixtures/"
+            }
+        }
+    </script>
+</head>
+<body>
+    <div id="focus" imp-h="fixtures/focus.html"></div>
+    <div id="clonable" imp-h="fixtures/clonable.html"></div>
+    <x-closed id="closed" imp-h="fixtures/closed.html">
+        <script type="precede"></script>
+    </x-closed>
+    <x-light id="light" imp-h="fixtures/light.html"><i id="existing">existing</i><script type="precede"></script></x-light>
+    <div id="template-wins" imp-h="fixtures/template-wins.html"></div>
+    <div id="existing-root" imp-h="fixtures/focus.html"><template shadowrootmode="open"><i id="ssr">ssr</i></template></div>
+    <div id="no-markers" imp-h="fixtures/no-markers.html"></div>
+    <script type="module">
+        import '/imp-h.js';
+    </script>
+</body>
+</html>

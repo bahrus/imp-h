@@ -6,12 +6,48 @@
 
 /**
  * imp-h.js - Bare bones HTML importer for web components
- * Imports HTML content between <?start> and <?end> markers
- * into the shadow DOM of elements with imp-h attribute.
+ * Imports HTML into elements with an imp-h attribute:
+ * - If the fetched file contains a <template shadowrootmode>, the first one's
+ *   content goes into the element's shadow root, created with the options on
+ *   that template (shadowrootmode, shadowrootdelegatesfocus,
+ *   shadowrootclonable, shadowrootserializable).
+ * - Otherwise the content between <?start> and <?end> markers is appended to
+ *   the element's light DOM.
  * Supports import map resolution for HTML paths.
  * On custom elements containing a <script type="precede"> child,
- * hands off the template and flips the script type to "cede".
+ * hands off the template (and shadow root, if any) and flips the script type
+ * to "cede".
  */
+
+/**
+ * Reads attachShadow options from a declarative shadow root template.
+ * Any shadowrootmode other than "closed" means "open".
+ * @param {HTMLTemplateElement} t
+ * @returns {ShadowRootInit}
+ */
+function shadowRootOptions(t) {
+  /** @type {any} */
+  const opts = {
+    mode: t.getAttribute('shadowrootmode') === 'closed' ? 'closed' : 'open',
+  };
+  if (t.hasAttribute('shadowrootdelegatesfocus')) opts.delegatesFocus = true;
+  if (t.hasAttribute('shadowrootclonable')) opts.clonable = true;
+  if (t.hasAttribute('shadowrootserializable')) opts.serializable = true;
+  return opts;
+}
+
+/**
+ * Lists the options of an existing shadow root that differ from those asked for.
+ * @param {ShadowRoot} root
+ * @param {ShadowRootInit} opts
+ * @returns {string[]}
+ */
+function optionMismatches(root, opts) {
+  const r = /** @type {any} */ (root);
+  const o = /** @type {any} */ (opts);
+  return ['mode', 'delegatesFocus', 'clonable', 'serializable']
+    .filter(key => (key === 'mode' ? r.mode !== o.mode : !!r[key] !== !!o[key]));
+}
 
 /**
  * Resolves a path using the import map if available
@@ -76,36 +112,64 @@ elements.forEach(async (element) => {
     
     const html = await response.text();
     
-    // Extract content between <?start> and <?end> markers
-    const beginMarker = '<?start>';
-    const endMarker = '<?end>';
-    
-    const beginIndex = html.indexOf(beginMarker);
-    const endIndex = html.lastIndexOf(endMarker);
-    
-    if (beginIndex === -1 || endIndex === -1) {
-      throw new Error(`Could not find begin/end markers in ${resolvedPath}`);
-    }
-    
-    // Extract the content between the markers
-    const content = html.substring(beginIndex + beginMarker.length, endIndex).trim();
     const templ = document.createElement('template');
-    
-    templ.innerHTML = content;
-    
-    
-    // Create shadow DOM if it doesn't exist
-    if (!element.shadowRoot) {
-      element.attachShadow({ mode: 'open' });
+
+    // A declarative shadow root template in the file means "use a shadow root".
+    // DOMParser leaves it as a plain <template>, so the first one in document
+    // order is the outermost.
+    const dsd = /** @type {HTMLTemplateElement | null} */ (
+      new DOMParser().parseFromString(html, 'text/html').querySelector('template[shadowrootmode]')
+    );
+
+    /** @type {ShadowRoot | null} */
+    let root = null;
+
+    if (dsd) {
+      // Any <?start>/<?end> markers inside the template are ignored: the parser
+      // has already made them inert comments (or processing instructions).
+      templ.innerHTML = dsd.innerHTML;
+      for (const { name, value } of Array.from(dsd.attributes)) {
+        if (name.startsWith('shadowroot')) templ.setAttribute(name, value);
+      }
+      const opts = shadowRootOptions(dsd);
+      root = element.shadowRoot;
+      if (root) {
+        // Options can't be changed once a shadow root exists
+        const mismatches = optionMismatches(root, opts);
+        if (mismatches.length > 0) {
+          console.warn(
+            `imp-h: ${resolvedPath} asks for shadow root options that differ from the element's existing shadow root (${mismatches.join(', ')}). Keeping the existing root.`,
+            element
+          );
+        }
+      } else {
+        // attachShadow returns the root even when it is closed
+        root = element.attachShadow(opts);
+      }
+      root.appendChild(templ.content.cloneNode(true));
+    } else {
+      // No template: content between the markers goes into light DOM
+      const beginMarker = '<?start>';
+      const endMarker = '<?end>';
+
+      const beginIndex = html.indexOf(beginMarker);
+      const endIndex = html.lastIndexOf(endMarker);
+
+      if (beginIndex === -1 || endIndex === -1) {
+        throw new Error(`Could not find a <template shadowrootmode> or begin/end markers in ${resolvedPath}`);
+      }
+
+      templ.innerHTML = html.substring(beginIndex + beginMarker.length, endIndex).trim();
+      element.appendChild(templ.content.cloneNode(true));
     }
-    const clone = templ.content.cloneNode(true);
-    element.shadowRoot?.appendChild(clone);
+
     const id = `a-${crypto.randomUUID()}`;
     templ.id = id;
     element.dataset.impH = id; 
     document.head.appendChild(templ);
     
-    // Hand off template to a precede script for custom element registration
+    // Hand off template (and shadow root, which may be closed)
+    // to a precede script for custom element registration
     if (element.localName.includes('-')) {
       const precedeScript = element.querySelector('script[type="precede"]');
       if (precedeScript) {
@@ -113,6 +177,12 @@ elements.forEach(async (element) => {
           value: templ,
           configurable: true
         });
+        if (root) {
+          Object.defineProperty(precedeScript, Symbol.for('imp-h:shadowRoot'), {
+            value: root,
+            configurable: true
+          });
+        }
         precedeScript.setAttribute('type', 'cede');
       }
     }

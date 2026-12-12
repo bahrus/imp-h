@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Shadow root demo</title>
+</head>
+<body>
+    <my-shadow-component>
+        <template shadowrootmode="open" shadowrootdelegatesfocus>
+            <style>
+                :host { display: block; border: 1px solid; padding: 4px; }
+            </style>
+            <label>I am in a shadow root: <input></label>
+        </template>
+    </my-shadow-component>
+</body>
+</html>

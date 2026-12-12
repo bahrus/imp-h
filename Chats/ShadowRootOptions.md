@@ -402,4 +402,39 @@ There's one case imp-h can't detect: a host that already has a **closed declarat
 
 If the spec looks right, I can make the imp-h changes, the tests and the README in this repo, and then update the templ-maker companion chat.
 
+## Bruce's Response III
 
+Thanks for clearing up the confusion with closed mode.
+
+Specs look right.  Please proceed.
+
+
+
+
+## Claude's Response IV: implemented
+
+**Status:** built and tested, not committed.
+
+**imp-h (this repo):**
+
+- `imp-h.js` follows the agreed spec.
+- `README.md`: Usage is rewritten, with a note on the breaking change, and the handoff section now mentions `imp-h:shadowRoot`.
+- `package.json`: version 0.1.0.
+- `demo/dev.html` now shows both modes: `root.html` goes into light DOM, and a new `demo/shadow.html` goes into a shadow root with `delegatesFocus`, plus a button that calls `focus()`.
+- Tests: `playwright.config.ts` and `tests/` are new. 8 tests pass in Chromium, Firefox and WebKit (24 runs). They cover:
+  - `delegatesFocus`, with `host.focus()`;
+  - `clonable` and `serializable`;
+  - `closed`, with the root handed to the `precede` script;
+  - light DOM after the existing children;
+  - the first template winning over markers and later templates;
+  - the attributes on the stored template;
+  - the warning on an existing root;
+  - the error when there's no template and no markers.
+
+**One correction to what I said earlier:** markers don't always become comments. Current Chromium parses `<?start>` as a real `ProcessingInstruction` node, while Firefox and WebKit still make it a comment. Either way it's inert, so ignoring the markers inside a template still works. The README and the test allow for both.
+
+**Elsewhere:**
+
+- **tree-mui:** I added `shadowrootdelegatesfocus` to the `<template>` in `text-field/root.html`. It has no effect through imp-h until tree-mui installs 0.1.0.
+- **templ-maker:** I added an "Update from the imp-h chat" section to its companion chat. Light DOM needs no change there. Closed needs a small change in `onAssigned`. There's one new question: `host.clone` would expose a closed root.
+- **Not done:** removing the markers from the six components' templates (optional), and `ssring/imp-h`, as you asked.

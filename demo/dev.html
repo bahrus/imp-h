@@ -9,7 +9,12 @@
         </script>
     </head>
     <body>
+        <!-- root.html has no <template shadowrootmode>, so its content goes into light DOM -->
         <my-html-based-web-component imp-h="my-package/root.html"></my-html-based-web-component>
+
+        <!-- demo/shadow.html has one, so its content goes into a shadow root that delegates focus -->
+        <my-shadow-component imp-h="my-package/demo/shadow.html"></my-shadow-component>
+        <button onclick="document.querySelector('my-shadow-component').focus()">focus() the shadow component</button>
 
 
         <script type=module>
